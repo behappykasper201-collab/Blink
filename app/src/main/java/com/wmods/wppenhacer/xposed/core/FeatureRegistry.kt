@@ -10,6 +10,7 @@ import com.wmods.wppenhacer.xposed.features.customization.DefaultEmoji
 import com.wmods.wppenhacer.xposed.features.customization.FilterGroups
 import com.wmods.wppenhacer.xposed.features.customization.FloatingBottomBar
 import com.wmods.wppenhacer.xposed.features.customization.TelegramFolders
+import com.wmods.wppenhacer.xposed.features.customization.TelegramChatStyle
 import com.wmods.wppenhacer.xposed.features.customization.NativeFloatingNavigation
 import com.wmods.wppenhacer.xposed.features.customization.HideSeenView
 import com.wmods.wppenhacer.xposed.features.customization.HideTabs
@@ -127,6 +128,7 @@ internal object FeatureRegistry {
         DownloadProfile::class.java,
         ChatFilters::class.java,
         TelegramFolders::class.java,
+        TelegramChatStyle::class.java,
         GroupAdmin::class.java,
         Stickers::class.java,
         CopyStatus::class.java,

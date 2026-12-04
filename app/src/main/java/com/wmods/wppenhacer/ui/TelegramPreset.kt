@@ -81,7 +81,7 @@ object TelegramPreset {
         "changecolor", "bubble_color",
         "hideread", "ghostmode_t", "ghostmode_r",
         "google_translate", "separategroups",
-        "floating_bottom_bar", "shownamehome", "metaai", "tg_folders", "floating_bottom_bar_compact",
+        "floating_bottom_bar", "shownamehome", "metaai", "tg_folders", "floating_bottom_bar_compact", "tg_chat_style",
     )
     private val stringKeys = listOf(
         "changecolor_mode", "antirevoke", "antirevokestatus", "bottom_bar_mode",
@@ -109,6 +109,8 @@ object TelegramPreset {
             .putBoolean("metaai", true)
             // Папки сверху в виде «капсулы», как в Telegram
             .putBoolean("tg_folders", true)
+            // Экран чата: шапка и поле ввода «стеклянными» капсулами
+            .putBoolean("tg_chat_style", true)
             // Нижняя панель как в Telegram: плавающая, только иконки, без лишних вкладок
             .putBoolean("floating_bottom_bar", true)
             .putInt("floating_bottom_bar_radius", 30)
