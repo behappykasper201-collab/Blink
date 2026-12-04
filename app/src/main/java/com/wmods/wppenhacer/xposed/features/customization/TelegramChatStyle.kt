@@ -113,7 +113,7 @@ class TelegramChatStyle(classLoader: ClassLoader, preferences: SharedPreferences
         }
 
         private fun pill(c: android.graphics.Canvas, l: Float, r: Float) {
-            val h = Utils.dipToPixels(48f).toFloat()
+            val h = Utils.dipToPixels(40f).toFloat()
             val cy = bounds.height() / 2f
             val rect = android.graphics.RectF(l, cy - h / 2, r, cy + h / 2)
             c.drawRoundRect(rect, h / 2, h / 2, fill)
@@ -144,21 +144,50 @@ class TelegramChatStyle(classLoader: ClassLoader, preferences: SharedPreferences
                 .filter { it.right <= limit + pad && it.width() > 0 }
                 .minByOrNull { it.left }
 
+            val gap = Utils.dipToPixels(6f).toFloat()
+            val edge = Utils.dipToPixels(8f).toFloat()
+            val w = bounds.width().toFloat()
+
+            // Капсула кнопок справа — считаем первой, чтобы имя в неё не залезало
+            var menuLeft = w
+            views.firstOrNull { it is ViewGroup && it.javaClass.name.contains("ActionMenuView") && it.isShown && it.width > 0 }
+                ?.let {
+                    val r = rectOf(it)
+                    val l = r.left + Utils.dipToPixels(2f)
+                    pill(canvas, l, minOf(r.right - Utils.dipToPixels(2f), w - edge))
+                    menuLeft = l
+                }
+
+            // Кружок «назад», не вылезая за край экрана
+            var circleRight = 0f
             arrow?.let {
-                val r = Utils.dipToPixels(24f).toFloat()
-                val cx = it.centerX()
+                val r = Utils.dipToPixels(20f).toFloat()
+                val cx = maxOf(it.centerX(), edge + r)
                 val cy = bounds.height() / 2f
                 canvas.drawCircle(cx, cy, r, fill)
                 canvas.drawCircle(cx, cy, r, stroke)
+                circleRight = cx + r
             }
 
-            // Капсула: аватар + имя
-            val left = (avatar?.second?.left ?: contactRect.left) - pad
-            pill(canvas, left, contactRect.right)
+            // Капсула: аватар + имя, по ширине текста
+            val left = maxOf((avatar?.second?.left ?: contactRect.left) - Utils.dipToPixels(4f), circleRight + gap)
+            var textRight = 0f
+            val texts = ArrayList<View>()
+            collectAll(contact, texts)
+            texts.filterIsInstance<android.widget.TextView>().filter { it.isShown && it.width > 0 }.forEach { tv ->
+                val layout = tv.layout ?: return@forEach
+                var lw = 0f
+                for (i in 0 until layout.lineCount) lw = maxOf(lw, layout.getLineWidth(i))
+                val r = rectOf(tv)
+                textRight = maxOf(textRight, r.left + tv.compoundPaddingLeft + lw)
+            }
+            val right = if (textRight > 0f) textRight + Utils.dipToPixels(16f) else contactRect.right
+            pill(canvas, left, minOf(right, menuLeft - gap))
+        }
 
-            // Капсула кнопок справа
-            views.firstOrNull { it is ViewGroup && it.javaClass.name.contains("ActionMenuView") && it.isShown && it.width > 0 }
-                ?.let { val r = rectOf(it); pill(canvas, r.left - pad, r.right + pad) }
+        private fun collectAll(v: View, out: MutableList<View>) {
+            out.add(v)
+            if (v is ViewGroup) for (i in 0 until v.childCount) collectAll(v.getChildAt(i), out)
         }
 
         override fun setAlpha(alpha: Int) {}
