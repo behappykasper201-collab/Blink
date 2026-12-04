@@ -32,6 +32,8 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         private const val BACKGROUND_ALPHA = 0.90f
         private const val STROKE_ALPHA = 0.40f
         private const val FAB_GAP_DP = 8f
+        private const val COMPACT_HEIGHT_DP = 60f
+        private const val COMPACT_SIDE_MARGIN_DP = 48f
         private val FAB_RESOURCE_NAMES = arrayOf("fab", "fab_second", "extended_mini_fab")
     }
 
@@ -161,13 +163,19 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         }
         val barParams = bar.layoutParams
         if (barParams.width != ViewGroup.LayoutParams.MATCH_PARENT
-            || barParams.height != ViewGroup.LayoutParams.WRAP_CONTENT
+            || barParams.height != barHeight()
         ) {
             barParams.width = ViewGroup.LayoutParams.MATCH_PARENT
-            barParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            barParams.height = barHeight()
             bar.layoutParams = barParams
         }
     }
+
+    /** Blink: компактная панель как в Telegram — ниже и уже. */
+    private val isCompact get() = xprefs.getBoolean("floating_bottom_bar_compact", false)
+
+    private fun barHeight(): Int =
+        if (isCompact) Utils.dipToPixels(COMPACT_HEIGHT_DP) else ViewGroup.LayoutParams.WRAP_CONTENT
 
     private fun navigationBarInset(view: View): Int {
         return ViewCompat.getRootWindowInsets(view)
@@ -231,15 +239,16 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         bar.clipToOutline = true
         bar.elevation = Utils.dipToPixels(ELEVATION_DP).toFloat()
 
-        val sideMargin = Utils.dipToPixels(SIDE_MARGIN_DP)
+        val sideMargin =
+            Utils.dipToPixels(if (isCompact) COMPACT_SIDE_MARGIN_DP else SIDE_MARGIN_DP)
         val params = bar.layoutParams as? ViewGroup.MarginLayoutParams
         if (params != null && (params.width != ViewGroup.LayoutParams.MATCH_PARENT
-                    || params.height != ViewGroup.LayoutParams.WRAP_CONTENT
+                    || params.height != barHeight()
                     || params.leftMargin != sideMargin || params.topMargin != 0
                     || params.rightMargin != sideMargin || params.bottomMargin != 0)
         ) {
             params.width = ViewGroup.LayoutParams.MATCH_PARENT
-            params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            params.height = barHeight()
             params.setMargins(sideMargin, 0, sideMargin, 0)
             bar.layoutParams = params
         }
@@ -270,8 +279,8 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         bar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             stripBottomInset(bar)
             val params = bar.layoutParams
-            if (params != null && params.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
-                params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            if (params != null && params.height != barHeight()) {
+                params.height = barHeight()
                 bar.layoutParams = params
             }
         }

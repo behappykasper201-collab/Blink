@@ -81,7 +81,7 @@ object TelegramPreset {
         "changecolor", "bubble_color",
         "hideread", "ghostmode_t", "ghostmode_r",
         "google_translate", "separategroups",
-        "floating_bottom_bar", "shownamehome", "metaai", "tg_folders",
+        "floating_bottom_bar", "shownamehome", "metaai", "tg_folders", "floating_bottom_bar_compact",
     )
     private val stringKeys = listOf(
         "changecolor_mode", "antirevoke", "antirevokestatus", "bottom_bar_mode",
@@ -108,10 +108,11 @@ object TelegramPreset {
             // Убрать Meta AI: кнопку над «+» и подсказку в поиске
             .putBoolean("metaai", true)
             // Папки сверху в виде «капсулы», как в Telegram
-            .putBoolean("tg_folders", true)
+            .putBoolean("tg_folders", "floating_bottom_bar_compact", true)
             // Нижняя панель как в Telegram: плавающая, только иконки, без лишних вкладок
             .putBoolean("floating_bottom_bar", true)
-            .putInt("floating_bottom_bar_radius", 32)
+            .putInt("floating_bottom_bar_radius", 30)
+            .putBoolean("floating_bottom_bar_compact", true)
             .putString("bottom_bar_mode", "2")
             .putStringSet("hidetabs", HIDDEN_TABS)
             // Приватность как у Premium/Extragram
