@@ -576,4 +576,15 @@
     <string name="bottom_bar_mode_selected">Только выбранная</string>
     <string name="bottom_bar_mode_labeled">С подписями</string>
     <string name="bottom_bar_mode_unlabeled">Без подписей</string>
+    <string name="tg_mode_category">Режим Telegram</string>
+    <string name="tg_mode_apply">Сделать как Telegram</string>
+    <string name="tg_mode_apply_sum">Цвета и пузыри как в Telegram, режим призрака, антиудаление, перевод сообщений</string>
+    <string name="tg_mode_reset">Выключить режим Telegram</string>
+    <string name="tg_mode_reset_sum">Вернуть обычный вид WhatsApp</string>
+    <string name="tg_mode_choose_theme">Выбери тему Telegram</string>
+    <string name="tg_mode_theme_dark">Ночная (тёмно-синяя)</string>
+    <string name="tg_mode_theme_light">Дневная (светлая)</string>
+    <string name="tg_mode_theme_black">Чёрная (AMOLED)</string>
+    <string name="tg_mode_done">Готово! Закрой WhatsApp полностью и открой заново</string>
+    <string name="tg_mode_reset_done">Режим Telegram выключен. Перезапусти WhatsApp</string>
 </resources>

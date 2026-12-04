@@ -2,6 +2,8 @@ name: Build WhatsApp
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ master ]
 
 jobs:
   build:
@@ -45,7 +47,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: WaEnhancer
+          name: Blink
           path: app/build/outputs/apk/whatsapp/release/WaEnhancer*.apk
 
       - name: Upload Proguard mapping

@@ -4,6 +4,21 @@
 
     <PreferenceCategory
         app:iconSpaceReserved="false"
+        app:title="@string/tg_mode_category">
+
+        <Preference
+            app:key="tg_mode_apply"
+            app:summary="@string/tg_mode_apply_sum"
+            app:title="@string/tg_mode_apply" />
+
+        <Preference
+            app:key="tg_mode_reset"
+            app:summary="@string/tg_mode_reset_sum"
+            app:title="@string/tg_mode_reset" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:iconSpaceReserved="false"
         app:title="@string/general">
 
         <rikka.material.preference.MaterialSwitchPreference

@@ -1,7 +1,7 @@
 <resources>
     <string name="force_restore_backup">Force Restore Backup</string>
     <string name="force_restore_backup_summary">Launch the restore backup screen manually. Use this if you skipped restoration during setup.</string>
-    <string name="app_name" translatable="false">Wa Enhancer</string>
+    <string name="app_name" translatable="false">Blink</string>
     <string name="app_desc">WhatsApp Enhancer Module</string>
     <string name="antirevoke">Anti-Revoke Messages</string>
     <string name="antirevoke_sum">Messages will not be deleted for you</string>
@@ -654,4 +654,15 @@
     <string name="status_expiration_time">Status expiration time</string>
     <string name="status_expiration_time_sum">Shows in the status viewer how long each status has left before it expires</string>
     <string name="status_expires_in">expires in %1$s</string>
+    <string name="tg_mode_category">Telegram mode</string>
+    <string name="tg_mode_apply">Make it like Telegram</string>
+    <string name="tg_mode_apply_sum">Telegram colors and bubbles, ghost mode, anti-delete, message translation</string>
+    <string name="tg_mode_reset">Turn off Telegram mode</string>
+    <string name="tg_mode_reset_sum">Return the original WhatsApp look</string>
+    <string name="tg_mode_choose_theme">Choose a Telegram theme</string>
+    <string name="tg_mode_theme_dark">Night (dark blue)</string>
+    <string name="tg_mode_theme_light">Day (light)</string>
+    <string name="tg_mode_theme_black">Black (AMOLED)</string>
+    <string name="tg_mode_done">Done! Force-stop WhatsApp and open it again</string>
+    <string name="tg_mode_reset_done">Telegram mode is off. Restart WhatsApp</string>
 </resources>
