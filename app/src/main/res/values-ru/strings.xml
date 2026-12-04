@@ -587,4 +587,5 @@
     <string name="tg_mode_theme_black">Чёрная (AMOLED)</string>
     <string name="tg_mode_done">Готово! Закрой WhatsApp полностью и открой заново</string>
     <string name="tg_mode_reset_done">Режим Telegram выключен. Перезапусти WhatsApp</string>
+    <string name="tg_mode_theme_amoled_style">AMOLED стиль (чёрный, плавающая панель)</string>
 </resources>

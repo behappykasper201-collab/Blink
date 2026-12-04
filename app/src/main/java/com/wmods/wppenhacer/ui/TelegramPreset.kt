@@ -11,7 +11,7 @@ import android.graphics.Color
  */
 object TelegramPreset {
 
-    enum class Theme { DARK, LIGHT, BLACK }
+    enum class Theme { DARK, LIGHT, BLACK, AMOLED_STYLE }
 
     private data class Palette(
         val primary: Int,
@@ -46,18 +46,36 @@ object TelegramPreset {
             bubbleIn = Color.parseColor("#FF1E1E1E"),
             bubbleOut = Color.parseColor("#FF3E3375"),
         )
+        // Чёрный минимализм: серые акценты, без цветных пятен
+        Theme.AMOLED_STYLE -> Palette(
+            primary = Color.parseColor("#FFE0E0E0"),
+            background = Color.parseColor("#FF000000"),
+            text = Color.parseColor("#FFFFFFFF"),
+            bubbleIn = Color.parseColor("#FF1C1C1E"),
+            bubbleOut = Color.parseColor("#FF2C2C2E"),
+        )
     }
+
+    /** CSS для стиля AMOLED: скруглённая кнопка нового чата. */
+    private const val STYLE_CSS = """
+#fab {
+    border-radius: 28px;
+}
+"""
 
     /** Ключи, которые трогает пресет — их же сбрасываем при выключении. */
     private val booleanKeys = listOf(
         "changecolor", "bubble_color",
         "hideread", "ghostmode_t", "ghostmode_r",
         "google_translate", "separategroups",
+        "floating_bottom_bar", "shownamehome",
     )
-    private val stringKeys = listOf("changecolor_mode", "antirevoke", "antirevokestatus")
+    private val stringKeys = listOf(
+        "changecolor_mode", "antirevoke", "antirevokestatus", "bottom_bar_mode",
+    )
     private val intKeys = listOf(
         "primary_color", "background_color", "text_color",
-        "bubble_left", "bubble_right",
+        "bubble_left", "bubble_right", "floating_bottom_bar_radius",
     )
 
     fun apply(prefs: SharedPreferences, theme: Theme) {
@@ -84,11 +102,27 @@ object TelegramPreset {
             .putBoolean("google_translate", true)
             .putString("tg_mode_theme", theme.name)
             .apply()
+
+        if (theme == Theme.AMOLED_STYLE) {
+            val e = prefs.edit()
+                // Плавающая нижняя панель-«таблетка» только с иконками
+                .putBoolean("floating_bottom_bar", true)
+                .putInt("floating_bottom_bar_radius", 32)
+                .putString("bottom_bar_mode", "2")
+                // Своё имя вместо «WhatsApp» в заголовке
+                .putBoolean("shownamehome", true)
+            // Свой CSS не трогаем, если он уже есть
+            if (prefs.getString("custom_css", "").isNullOrBlank()) {
+                e.putString("custom_css", STYLE_CSS)
+            }
+            e.apply()
+        }
     }
 
     fun reset(prefs: SharedPreferences) {
         val e = prefs.edit()
         (booleanKeys + stringKeys + intKeys).forEach { e.remove(it) }
+        if (prefs.getString("custom_css", "") == STYLE_CSS) e.remove("custom_css")
         e.remove("tg_mode_theme").apply()
     }
 }

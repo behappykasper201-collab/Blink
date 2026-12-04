@@ -665,4 +665,5 @@
     <string name="tg_mode_theme_black">Black (AMOLED)</string>
     <string name="tg_mode_done">Done! Force-stop WhatsApp and open it again</string>
     <string name="tg_mode_reset_done">Telegram mode is off. Restart WhatsApp</string>
+    <string name="tg_mode_theme_amoled_style">AMOLED style (black, floating bar)</string>
 </resources>

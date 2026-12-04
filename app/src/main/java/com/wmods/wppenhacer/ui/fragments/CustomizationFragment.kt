@@ -26,6 +26,7 @@ class CustomizationFragment : BasePreferenceFragment() {
                 getString(R.string.tg_mode_theme_dark),
                 getString(R.string.tg_mode_theme_light),
                 getString(R.string.tg_mode_theme_black),
+                getString(R.string.tg_mode_theme_amoled_style),
             )
             MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.tg_mode_choose_theme)
