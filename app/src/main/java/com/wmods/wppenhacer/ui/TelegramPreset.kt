@@ -108,7 +108,7 @@ object TelegramPreset {
             // Убрать Meta AI: кнопку над «+» и подсказку в поиске
             .putBoolean("metaai", true)
             // Папки сверху в виде «капсулы», как в Telegram
-            .putBoolean("tg_folders", "floating_bottom_bar_compact", true)
+            .putBoolean("tg_folders", true)
             // Нижняя панель как в Telegram: плавающая, только иконки, без лишних вкладок
             .putBoolean("floating_bottom_bar", true)
             .putInt("floating_bottom_bar_radius", 30)
