@@ -56,19 +56,32 @@ object TelegramPreset {
         )
     }
 
-    /** CSS для стиля AMOLED: скруглённая кнопка нового чата. */
-    private const val STYLE_CSS = """
+    /** Старый CSS из прошлой версии Blink — чтобы корректно заменить его. */
+    private const val OLD_STYLE_CSS = """
 #fab {
     border-radius: 28px;
 }
 """
+
+    /** CSS в стиле Telegram: поиск-«таблетка», скруглённая кнопка. */
+    private const val STYLE_CSS = """
+#my_search_bar {
+    border-radius: 24px;
+}
+#fab {
+    border-radius: 28px;
+}
+"""
+
+    /** Вкладки WhatsApp, которые прячем: Сообщества (600) и Инструменты (700). */
+    private val HIDDEN_TABS = setOf("600", "700")
 
     /** Ключи, которые трогает пресет — их же сбрасываем при выключении. */
     private val booleanKeys = listOf(
         "changecolor", "bubble_color",
         "hideread", "ghostmode_t", "ghostmode_r",
         "google_translate", "separategroups",
-        "floating_bottom_bar", "shownamehome",
+        "floating_bottom_bar", "shownamehome", "metaai",
     )
     private val stringKeys = listOf(
         "changecolor_mode", "antirevoke", "antirevokestatus", "bottom_bar_mode",
@@ -90,8 +103,15 @@ object TelegramPreset {
             .putBoolean("bubble_color", true)
             .putInt("bubble_left", p.bubbleIn)
             .putInt("bubble_right", p.bubbleOut)
-            // Папки: отдельная вкладка для групп, как папки в Telegram
-            .putBoolean("separategroups", true)
+            // Папки сверху (фильтры чатов) вместо отдельной вкладки «Группы»
+            .remove("separategroups")
+            // Убрать Meta AI: кнопку над «+» и подсказку в поиске
+            .putBoolean("metaai", true)
+            // Нижняя панель как в Telegram: плавающая, только иконки, без лишних вкладок
+            .putBoolean("floating_bottom_bar", true)
+            .putInt("floating_bottom_bar_radius", 32)
+            .putString("bottom_bar_mode", "2")
+            .putStringSet("hidetabs", HIDDEN_TABS)
             // Приватность как у Premium/Extragram
             .putBoolean("hideread", true)       // не отправлять синие галочки
             .putBoolean("ghostmode_t", true)    // скрыть «печатает...»
@@ -103,26 +123,25 @@ object TelegramPreset {
             .putString("tg_mode_theme", theme.name)
             .apply()
 
+        val e = prefs.edit()
         if (theme == Theme.AMOLED_STYLE) {
-            val e = prefs.edit()
-                // Плавающая нижняя панель-«таблетка» только с иконками
-                .putBoolean("floating_bottom_bar", true)
-                .putInt("floating_bottom_bar_radius", 32)
-                .putString("bottom_bar_mode", "2")
-                // Своё имя вместо «WhatsApp» в заголовке
-                .putBoolean("shownamehome", true)
-            // Свой CSS не трогаем, если он уже есть
-            if (prefs.getString("custom_css", "").isNullOrBlank()) {
-                e.putString("custom_css", STYLE_CSS)
-            }
-            e.apply()
+            // Своё имя вместо «WhatsApp» в заголовке
+            e.putBoolean("shownamehome", true)
         }
+        // Свой CSS пользователя не трогаем
+        val css = prefs.getString("custom_css", "")
+        if (css.isNullOrBlank() || css == OLD_STYLE_CSS || css == STYLE_CSS) {
+            e.putString("custom_css", STYLE_CSS)
+        }
+        e.apply()
     }
 
     fun reset(prefs: SharedPreferences) {
         val e = prefs.edit()
         (booleanKeys + stringKeys + intKeys).forEach { e.remove(it) }
-        if (prefs.getString("custom_css", "") == STYLE_CSS) e.remove("custom_css")
+        val css = prefs.getString("custom_css", "")
+        if (css == STYLE_CSS || css == OLD_STYLE_CSS) e.remove("custom_css")
+        e.remove("hidetabs")
         e.remove("tg_mode_theme").apply()
     }
 }
