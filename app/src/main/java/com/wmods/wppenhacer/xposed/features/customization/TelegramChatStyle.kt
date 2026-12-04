@@ -6,7 +6,6 @@ import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.ImageButton
 import com.wmods.wppenhacer.xposed.core.Feature
 import com.wmods.wppenhacer.xposed.core.ViewHookDispatcher
 import com.wmods.wppenhacer.xposed.utils.Utils
@@ -68,48 +67,104 @@ class TelegramChatStyle(classLoader: ClassLoader, preferences: SharedPreferences
             depth++
         }
         toolbar ?: return
+        if (toolbar.getTag(TAG_STYLED) == true) {
+            toolbar.invalidate()
+            return
+        }
+        toolbar.setTag(TAG_STYLED, true)
 
-        // Прозрачная шапка: видно фон чата
-        toolbar.setBackgroundColor(Color.TRANSPARENT)
         (toolbar.parent as? View)?.let { parent ->
             if (parent.background != null) parent.setBackgroundColor(Color.TRANSPARENT)
         }
+        // Капсулы рисуются фоном самого Toolbar — по реальным позициям кнопок
+        toolbar.background = HeaderGlassDrawable(toolbar, contact)
+        toolbar.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.invalidate() }
+    }
 
-        val m = Utils.dipToPixels(4f)
+    private inner class HeaderGlassDrawable(
+        private val toolbar: ViewGroup,
+        private val contact: View,
+    ) : android.graphics.drawable.Drawable() {
 
-        // Имя и аватар — в капсуле
-        contact.background = glass(26f)
-        contact.setPadding(
-            Utils.dipToPixels(4f), contact.paddingTop,
-            Utils.dipToPixels(14f), contact.paddingBottom
-        )
-        (contact.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
-            it.setMargins(m, m, m, m)
-            contact.layoutParams = it
+        private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (isLight) 0xE6FFFFFF.toInt() else 0xD91C1C1E.toInt()
+        }
+        private val stroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = Utils.dipToPixels(1f).toFloat()
+            color = if (isLight) 0x1A000000 else 0x26FFFFFF
+        }
+        private val tmp = IntArray(2)
+        private val base = IntArray(2)
+
+        private fun rectOf(v: View): android.graphics.RectF {
+            toolbar.getLocationInWindow(base)
+            v.getLocationInWindow(tmp)
+            val l = (tmp[0] - base[0]).toFloat()
+            val t = (tmp[1] - base[1]).toFloat()
+            return android.graphics.RectF(l, t, l + v.width, t + v.height)
         }
 
-        for (i in 0 until toolbar.childCount) {
-            val child = toolbar.getChildAt(i)
-            when {
-                // Кнопка «назад» — кружок
-                child is ImageButton -> {
-                    child.background = circle()
-                    (child.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
-                        it.setMargins(m * 2, m, 0, m)
-                        child.layoutParams = it
-                    }
-                }
-                // Кнопки справа (видео, звонок, меню) — одна капсула
-                child is ViewGroup && child.javaClass.name.contains("ActionMenuView") -> {
-                    child.background = glass(26f)
-                    child.setPadding(m, 0, m, 0)
-                    (child.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
-                        it.setMargins(0, m, m * 2, m)
-                        child.layoutParams = it
-                    }
-                }
+        private fun collect(v: View, out: MutableList<View>, depth: Int) {
+            if (v !== toolbar) out.add(v)
+            if (v is ViewGroup && depth < 6 && v !== contact) {
+                for (i in 0 until v.childCount) collect(v.getChildAt(i), out, depth + 1)
             }
         }
+
+        private fun pill(c: android.graphics.Canvas, l: Float, r: Float) {
+            val h = Utils.dipToPixels(48f).toFloat()
+            val cy = bounds.height() / 2f
+            val rect = android.graphics.RectF(l, cy - h / 2, r, cy + h / 2)
+            c.drawRoundRect(rect, h / 2, h / 2, fill)
+            c.drawRoundRect(rect, h / 2, h / 2, stroke)
+        }
+
+        override fun draw(canvas: android.graphics.Canvas) {
+            if (!contact.isShown || contact.width == 0) return
+            val pad = Utils.dipToPixels(6f).toFloat()
+            val contactRect = rectOf(contact)
+            val views = ArrayList<View>()
+            collect(toolbar, views, 0)
+
+            val minAv = Utils.dipToPixels(24f)
+            val maxAv = Utils.dipToPixels(64f)
+            // Аватар: квадратная картинка слева от имени
+            val avatar = views.filter {
+                it is android.widget.ImageView && it.isShown &&
+                        it.width in minAv..maxAv && kotlin.math.abs(it.width - it.height) < Utils.dipToPixels(4f)
+            }.map { it to rectOf(it) }
+                .filter { it.second.right <= contactRect.left + pad && it.second.centerY() in contactRect.top..contactRect.bottom }
+                .maxByOrNull { it.second.left }
+
+            // Стрелка «назад»: самая левая картинка левее аватара
+            val limit = avatar?.second?.left ?: contactRect.left
+            val arrow = views.filter { it is android.widget.ImageView && it.isShown && it !== avatar?.first }
+                .map { rectOf(it) }
+                .filter { it.right <= limit + pad && it.width() > 0 }
+                .minByOrNull { it.left }
+
+            arrow?.let {
+                val r = Utils.dipToPixels(24f).toFloat()
+                val cx = it.centerX()
+                val cy = bounds.height() / 2f
+                canvas.drawCircle(cx, cy, r, fill)
+                canvas.drawCircle(cx, cy, r, stroke)
+            }
+
+            // Капсула: аватар + имя
+            val left = (avatar?.second?.left ?: contactRect.left) - pad
+            pill(canvas, left, contactRect.right)
+
+            // Капсула кнопок справа
+            views.firstOrNull { it is ViewGroup && it.javaClass.name.contains("ActionMenuView") && it.isShown && it.width > 0 }
+                ?.let { val r = rectOf(it); pill(canvas, r.left - pad, r.right + pad) }
+        }
+
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
     }
 
     private fun styleInput(entry: EditText) {
@@ -130,4 +185,8 @@ class TelegramChatStyle(classLoader: ClassLoader, preferences: SharedPreferences
     }
 
     override fun getPluginName(): String = "Telegram Chat Style"
+
+    companion object {
+        private const val TAG_STYLED = 0x7B11AC02
+    }
 }
