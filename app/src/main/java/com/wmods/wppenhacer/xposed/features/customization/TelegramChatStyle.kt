@@ -79,6 +79,46 @@ class TelegramChatStyle(classLoader: ClassLoader, preferences: SharedPreferences
         // Капсулы рисуются фоном самого Toolbar — по реальным позициям кнопок
         toolbar.background = HeaderGlassDrawable(toolbar, contact)
         toolbar.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.invalidate() }
+
+        // Шапка поверх переписки: обои чата видны за капсулами, как в Telegram
+        toolbar.post { overlayHeader(toolbar) }
+    }
+
+    /**
+     * Ищем блок шапки (Toolbar или его контейнер) и блок под ним,
+     * затягиваем нижний блок наверх отрицательным отступом,
+     * а шапку поднимаем по Z, чтобы она рисовалась поверх.
+     */
+    private fun overlayHeader(toolbar: ViewGroup) {
+        var header: View = toolbar
+        var depth = 0
+        while (depth < 5) {
+            val parent = header.parent as? ViewGroup ?: return
+            if (header !== toolbar && header.background is android.graphics.drawable.ColorDrawable) {
+                header.setBackgroundColor(Color.TRANSPARENT)
+            }
+            val index = parent.indexOfChild(header)
+            val below = (index + 1 until parent.childCount)
+                .map { parent.getChildAt(it) }
+                .firstOrNull { it.visibility == View.VISIBLE && it.top >= header.bottom - 2 && it.height > header.height }
+            if (below != null) {
+                val lp = below.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+                header.translationZ = Utils.dipToPixels(8f).toFloat()
+                header.elevation = 0f
+                fun apply() {
+                    val h = header.height
+                    if (h > 0 && lp.topMargin != -h) {
+                        lp.topMargin = -h
+                        below.layoutParams = lp
+                    }
+                }
+                apply()
+                header.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> header.post { apply() } }
+                return
+            }
+            header = parent
+            depth++
+        }
     }
 
     private inner class HeaderGlassDrawable(
@@ -87,7 +127,7 @@ class TelegramChatStyle(classLoader: ClassLoader, preferences: SharedPreferences
     ) : android.graphics.drawable.Drawable() {
 
         private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isLight) 0xE6FFFFFF.toInt() else 0xD91C1C1E.toInt()
+            color = if (isLight) 0xE6FFFFFF.toInt() else 0xE62C2C2E.toInt()
         }
         private val stroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             style = android.graphics.Paint.Style.STROKE
