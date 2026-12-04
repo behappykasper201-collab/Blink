@@ -2,8 +2,6 @@ package com.wmods.wppenhacer.xposed.features.customization
 
 import android.content.SharedPreferences
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -101,20 +99,18 @@ class TelegramFolders(classLoader: ClassLoader, preferences: SharedPreferences) 
     }
 
     private fun styleContainer(container: ViewGroup) {
-        container.background = GradientDrawable().apply {
-            cornerRadius = Utils.dipToPixels(22f).toFloat()
-            setColor(containerColor)
-        }
+        // Капсула и подсветка выбранной папки рисуются фоном списка
+        container.background = FoldersDrawable(container)
         val pad = Utils.dipToPixels(4f)
-        container.setPadding(pad, pad, pad, pad)
+        container.setPadding(pad, container.paddingTop, pad, container.paddingBottom)
         container.clipToPadding = false
         (container.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
             val side = Utils.dipToPixels(12f)
-            lp.leftMargin = side
-            lp.rightMargin = side
-            lp.topMargin = Utils.dipToPixels(6f)
-            lp.bottomMargin = Utils.dipToPixels(6f)
-            container.layoutParams = lp
+            if (lp.leftMargin != side || lp.rightMargin != side) {
+                lp.leftMargin = side
+                lp.rightMargin = side
+                container.layoutParams = lp
+            }
         }
     }
 
@@ -128,42 +124,57 @@ class TelegramFolders(classLoader: ClassLoader, preferences: SharedPreferences) 
     }
 
     private fun styleChip(chip: View) {
+        // Свой фон чипа (рамку и заливку) прячем — его рисует FoldersDrawable
+        hideOwnBackground(chip)
         val selected = isChipSelected(chip)
         val key = if (selected) 1 else 0
         if (chip.getTag(TAG_STATE) == key) return
         chip.setTag(TAG_STATE, key)
-
-        val bg: android.graphics.drawable.Drawable = if (selected) {
-            GradientDrawable().apply {
-                cornerRadius = Utils.dipToPixels(18f).toFloat()
-                setColor(selectedColor)
-            }
-        } else ColorDrawable(Color.TRANSPARENT)
-
-        // У Material Chip свой фон: если его нельзя заменить — красим хотя бы текст
-        try {
-            chip.background = bg
-        } catch (_: Throwable) {
-        }
-        if (chip.background !== bg) {
-            setChipColorsReflective(chip, if (selected) selectedColor else Color.TRANSPARENT)
-        }
         applyTextColor(chip, if (selected) selectedText else normalText)
+        (chip.parent as? View)?.invalidate()
     }
 
-    /** Попытка через методы Chip (если их имена не обфусцированы). */
-    private fun setChipColorsReflective(chip: View, color: Int) {
-        val csl = android.content.res.ColorStateList.valueOf(color)
-        var c: Class<*>? = chip.javaClass
-        while (c != null && c != View::class.java) {
-            c.declaredMethods.firstOrNull { it.name == "setChipBackgroundColor" }?.let {
-                runCatching { it.isAccessible = true; it.invoke(chip, csl) }
-            }
-            c.declaredMethods.firstOrNull {
-                it.name == "setChipStrokeWidth" && it.parameterTypes.contentEquals(arrayOf(Float::class.javaPrimitiveType))
-            }?.let { runCatching { it.isAccessible = true; it.invoke(chip, 0f) } }
-            c = c.superclass
+    private fun hideOwnBackground(view: View) {
+        view.background?.let { if (it.alpha != 0) it.mutate().alpha = 0 }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) hideOwnBackground(view.getChildAt(i))
         }
+    }
+
+    private inner class FoldersDrawable(private val container: ViewGroup) :
+        android.graphics.drawable.Drawable() {
+
+        private val capsule = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val pill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+        override fun draw(canvas: android.graphics.Canvas) {
+            capsule.color = containerColor
+            pill.color = selectedColor
+            val inset = Utils.dipToPixels(2f).toFloat()
+            val r = android.graphics.RectF(
+                bounds.left + inset, bounds.top + inset,
+                bounds.right - inset, bounds.bottom - inset
+            )
+            canvas.drawRoundRect(r, r.height() / 2, r.height() / 2, capsule)
+
+            val ph = minOf(Utils.dipToPixels(36f).toFloat(), r.height() - inset * 2)
+            for (i in 0 until container.childCount) {
+                val child = container.getChildAt(i)
+                if (child.visibility != View.VISIBLE || !isChipSelected(child)) continue
+                val l = child.left + child.translationX + inset
+                val rr = child.right + child.translationX - inset
+                val cy = (child.top + child.bottom) / 2f + child.translationY
+                canvas.drawRoundRect(
+                    android.graphics.RectF(l, cy - ph / 2, rr, cy + ph / 2),
+                    ph / 2, ph / 2, pill
+                )
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
     }
 
     private fun applyTextColor(view: View, color: Int) {
