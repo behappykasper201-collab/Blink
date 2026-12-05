@@ -285,25 +285,27 @@ object WppCore {
         }
     }
 
-    /** Blink: отправить текст в любой чат по raw JID (личный, группа, lid). Без тостов. */
+    /** Blink: отправить текст в любой чат по raw JID. Возвращает null или текст ошибки. */
     @JvmStatic
-    fun sendMessageToJid(rawJid: String, message: String): Boolean {
+    fun sendMessageToJid(rawJid: String, message: String): String? {
         return try {
             val senderMethod = ReflectionUtils.findMethodUsingFilterIfExists(actionUser) { method ->
                 List::class.java.isAssignableFrom(method.returnType) &&
                         ReflectionUtils.findIndexOfType(method.parameterTypes, String::class.java) != -1
-            } ?: return false
-            val userJid = createUserJid(rawJid) ?: return false
+            } ?: return "send method not found"
+            val userJid = createUserJid(rawJid) ?: return "jid not created: $rawJid"
+            val target = getActionUser() ?: return "ActionUser is null"
             val args = arrayOfNulls<Any>(senderMethod.parameterCount)
             for (i in args.indices) args[i] = ReflectionUtils.getDefaultValue(senderMethod.parameterTypes[i])
             args[ReflectionUtils.findIndexOfType(senderMethod.parameterTypes, String::class.java)] = message
             args[ReflectionUtils.findIndexOfType(senderMethod.parameterTypes, List::class.java)] =
                 Collections.singletonList(userJid)
-            senderMethod.invoke(getActionUser(), *args)
-            true
-        } catch (e: Exception) {
+            senderMethod.invoke(target, *args)
+            null
+        } catch (e: Throwable) {
             YukiLog.log(e)
-            false
+            val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+            "${cause.javaClass.simpleName}: ${cause.message}"
         }
     }
 

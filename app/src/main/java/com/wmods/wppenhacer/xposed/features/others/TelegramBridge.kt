@@ -49,6 +49,7 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
 
         // Сначала опрос Telegram — чтобы /start работал, даже если хук сообщений не встанет
         startPolling()
+        runCatching { hookNotifications() }.onFailure { log(it) }
         try {
             hookIncoming()
         } catch (t: Throwable) {
@@ -115,11 +116,9 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
         if (chat.isStatus) return
         val chatRaw = chat.phoneRawString ?: chat.userRawString ?: return
         val text = fMsg.messageStr
-        val body = when {
-            !TextUtils.isEmpty(text) -> text!!
-            fMsg.isMediaFile -> "📎 медиа"
-            else -> return
-        }
+        val isMedia = fMsg.isMediaFile
+        if (TextUtils.isEmpty(text) && !isMedia) return
+        val body = text.orEmpty()
         val id = fMsg.key.messageID
         if (id.isEmpty()) return
         synchronized(seen) {
@@ -131,8 +130,68 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
         Utils.databaseExecutor.execute {
             val name = runCatching { WppCore.getContactName(author) }.getOrDefault("?")
             val groupName = if (isGroup) runCatching { WppCore.getContactName(chat) }.getOrNull() else null
-            forward(chatRaw, name, groupName, body)
+            if (isMedia) forwardMedia(fMsg, chatRaw, name, groupName, body)
+            else forward(chatRaw, name, groupName, body)
         }
+    }
+
+    /** Ждём, пока WhatsApp скачает файл (до ~3 минут), и шлём его в тему. */
+    private fun forwardMedia(fMsg: FMessageWpp, chatRaw: String, name: String, group: String?, caption: String) {
+        val chatId = store.getLong("chat_id", 0L)
+        if (chatId == 0L) return
+        Thread {
+            var file: java.io.File? = null
+            for (i in 0 until 36) {
+                val f = runCatching { fMsg.mediaFile }.getOrNull()
+                if (f != null && f.exists() && f.length() > 0) {
+                    // ждём, пока размер перестанет расти
+                    val len = f.length()
+                    Thread.sleep(1500)
+                    if (f.length() == len) { file = f; break }
+                } else Thread.sleep(5000)
+            }
+            sender.execute {
+                val header = if (group != null) "<b>${esc(name)}</b>\n" else ""
+                val cap = header + esc(caption)
+                val thread = threadFor(chatId, chatRaw, group ?: name) ?: return@execute
+                val f = file
+                if (f == null) {
+                    send(chatId, thread, header + "📎 медиа (не скачалось — включи автозагрузку в WhatsApp)" +
+                            if (caption.isNotEmpty()) "\n" + esc(caption) else "")
+                    return@execute
+                }
+                if (f.length() > 49L * 1024 * 1024) {
+                    send(chatId, thread, header + "📎 файл больше 50 МБ — открой в WhatsApp")
+                    return@execute
+                }
+                val ext = f.extension.lowercase()
+                val (method, field) = when (ext) {
+                    "jpg", "jpeg", "png" -> "sendPhoto" to "photo"
+                    "webp" -> "sendSticker" to "sticker"
+                    "mp4", "3gp", "mov" -> "sendVideo" to "video"
+                    "opus", "ogg" -> "sendVoice" to "voice"
+                    "m4a", "mp3", "aac", "amr" -> "sendAudio" to "audio"
+                    else -> "sendDocument" to "document"
+                }
+                val params = mutableMapOf(
+                    "chat_id" to chatId.toString(),
+                    "message_thread_id" to thread.toString(),
+                )
+                if (method != "sendSticker" && cap.isNotEmpty()) {
+                    params["caption"] = cap
+                    params["parse_mode"] = "HTML"
+                }
+                val res = upload(method, params, field, f)
+                if (res?.optBoolean("ok") != true) {
+                    // Не вышло как фото/видео — шлём файлом
+                    params.remove("caption"); params.remove("parse_mode")
+                    if (cap.isNotEmpty()) { params["caption"] = cap; params["parse_mode"] = "HTML" }
+                    upload("sendDocument", params, "document", f)
+                } else if (method == "sendSticker" && group != null) {
+                    send(chatId, thread, "<b>${esc(name)}</b> отправил(а) стикер ↑")
+                }
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     private fun forward(chatRaw: String, name: String, group: String?, body: String) {
@@ -264,7 +323,9 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
         if (target.isEmpty()) return
 
         Handler(Looper.getMainLooper()).post {
-            val ok = WppCore.sendMessageToJid(target, text)
+            var error = WppCore.sendMessageToJid(target, text)
+            if (error != null && replyViaNotification(target, text)) error = null
+            val ok = error == null
             sender.execute {
                 if (ok) {
                     api(
@@ -274,7 +335,7 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
                             "reaction" to "[{\"type\":\"emoji\",\"emoji\":\"👍\"}]",
                         )
                     )
-                } else reply(chatId, thread, "❌ Не получилось отправить в WhatsApp")
+                } else reply(chatId, thread, "❌ Не получилось отправить в WhatsApp\n$error")
             }
         }
     }
@@ -283,6 +344,77 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
         val p = mutableMapOf("chat_id" to chatId.toString(), "text" to text)
         if (thread != null) p["message_thread_id"] = thread.toString()
         sender.execute { api("sendMessage", p) }
+    }
+
+    // ---------- Ответ через уведомление WhatsApp (запасной способ) ----------
+
+    private val replyActions = java.util.concurrent.ConcurrentHashMap<String, android.app.Notification.Action>()
+
+    private fun hookNotifications() {
+        val nm = android.app.NotificationManager::class.java
+        val m = nm.getDeclaredMethod(
+            "notify", String::class.java, Int::class.javaPrimitiveType, android.app.Notification::class.java
+        )
+        m.hook {
+            before {
+                try {
+                    val n = args[2] as? android.app.Notification ?: return@before
+                    val key = n.shortcutId ?: return@before
+                    val action = n.actions?.firstOrNull { !it.remoteInputs.isNullOrEmpty() } ?: return@before
+                    replyActions[key.replaceFirst(Regex(":\\d+@"), "@")] = action
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    private fun replyViaNotification(rawJid: String, text: String): Boolean {
+        val action = replyActions[rawJid]
+            ?: replyActions.entries.firstOrNull { it.key.substringBefore('@') == rawJid.substringBefore('@') }?.value
+            ?: return false
+        return try {
+            val inputs = action.remoteInputs ?: return false
+            val intent = android.content.Intent()
+            val bundle = android.os.Bundle()
+            inputs.forEach { bundle.putCharSequence(it.resultKey, text) }
+            android.app.RemoteInput.addResultsToIntent(inputs, intent, bundle)
+            action.actionIntent.send(Utils.application, 0, intent)
+            true
+        } catch (t: Throwable) {
+            log(t)
+            false
+        }
+    }
+
+    private fun upload(method: String, params: Map<String, String>, field: String, file: java.io.File): JSONObject? {
+        val boundary = "----Blink" + System.currentTimeMillis()
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = URL("https://api.telegram.org/bot$token/$method").openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 120_000
+            conn.doOutput = true
+            conn.setChunkedStreamingMode(64 * 1024)
+            conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            conn.outputStream.use { out ->
+                fun w(str: String) = out.write(str.toByteArray(Charsets.UTF_8))
+                params.forEach { (k, v) ->
+                    w("--$boundary\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n")
+                }
+                w("--$boundary\r\nContent-Disposition: form-data; name=\"$field\"; filename=\"${file.name}\"\r\n")
+                w("Content-Type: application/octet-stream\r\n\r\n")
+                file.inputStream().use { it.copyTo(out) }
+                w("\r\n--$boundary--\r\n")
+            }
+            val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+            JSONObject(stream.bufferedReader().use { it.readText() })
+        } catch (t: Throwable) {
+            log(t)
+            null
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     // ---------- HTTP ----------
