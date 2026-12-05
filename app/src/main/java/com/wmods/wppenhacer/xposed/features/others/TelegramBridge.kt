@@ -47,8 +47,14 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
             store.edit().clear().putString("token_hash", token.hashCode().toString()).apply()
         }
 
-        hookIncoming()
+        // Сначала опрос Telegram — чтобы /start работал, даже если хук сообщений не встанет
         startPolling()
+        try {
+            hookIncoming()
+        } catch (t: Throwable) {
+            log(t)
+            Utils.showToast("Blink: не удалось подключиться к сообщениям WhatsApp", android.widget.Toast.LENGTH_LONG)
+        }
     }
 
     // ---------- WhatsApp → Telegram ----------
@@ -151,6 +157,17 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
 
     private fun startPolling() {
         Thread({
+            val me = api("getMe", emptyMap())
+            Handler(Looper.getMainLooper()).post {
+                if (me?.optBoolean("ok") == true) {
+                    val bot = me.optJSONObject("result")?.optString("username")
+                    Utils.showToast("Blink: мост с @$bot запущен", android.widget.Toast.LENGTH_SHORT)
+                } else {
+                    Utils.showToast("Blink: неверный токен бота или нет интернета", android.widget.Toast.LENGTH_LONG)
+                }
+            }
+            // На всякий случай снимаем вебхук — иначе getUpdates не работает
+            api("deleteWebhook", emptyMap())
             var offset = store.getLong("offset", 0L)
             while (true) {
                 try {
