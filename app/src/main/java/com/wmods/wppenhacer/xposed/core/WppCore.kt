@@ -289,23 +289,41 @@ object WppCore {
     @JvmStatic
     fun sendMessageToJid(rawJid: String, message: String): String? {
         return try {
-            val senderMethod = ReflectionUtils.findMethodUsingFilterIfExists(actionUser) { method ->
-                List::class.java.isAssignableFrom(method.returnType) &&
-                        ReflectionUtils.findIndexOfType(method.parameterTypes, String::class.java) != -1
-            } ?: return "send method not found\n" + (actionUser?.declaredMethods
-                ?.filter { m -> m.parameterTypes.any { List::class.java.isAssignableFrom(it) || it == String::class.java } }
-                ?.joinToString("\n") { m ->
-                    m.returnType.simpleName + " " + m.name + "(" + m.parameterTypes.joinToString(",") { it.simpleName } + ")"
-                }?.take(3000) ?: "actionUser=null")
             val userJid = createUserJid(rawJid) ?: return "jid not created: $rawJid"
             val target = getActionUser() ?: return "ActionUser is null"
-            val args = arrayOfNulls<Any>(senderMethod.parameterCount)
-            for (i in args.indices) args[i] = ReflectionUtils.getDefaultValue(senderMethod.parameterTypes[i])
-            args[ReflectionUtils.findIndexOfType(senderMethod.parameterTypes, String::class.java)] = message
-            args[ReflectionUtils.findIndexOfType(senderMethod.parameterTypes, List::class.java)] =
-                Collections.singletonList(userJid)
-            senderMethod.invoke(target, *args)
-            null
+            val methods = actionUser?.declaredMethods ?: return "actionUser=null"
+
+            // Старые версии: List<Jid> + String -> List
+            methods.firstOrNull { m ->
+                List::class.java.isAssignableFrom(m.returnType) &&
+                        ReflectionUtils.findIndexOfType(m.parameterTypes, String::class.java) != -1 &&
+                        ReflectionUtils.findIndexOfType(m.parameterTypes, List::class.java) != -1
+            }?.let { m ->
+                val args = arrayOfNulls<Any>(m.parameterCount)
+                for (i in args.indices) args[i] = ReflectionUtils.getDefaultValue(m.parameterTypes[i])
+                args[ReflectionUtils.findIndexOfType(m.parameterTypes, String::class.java)] = message
+                args[ReflectionUtils.findIndexOfType(m.parameterTypes, List::class.java)] =
+                    Collections.singletonList(userJid)
+                m.isAccessible = true
+                m.invoke(target, *args)
+                return null
+            }
+
+            // Новые версии: (Jid, String) -> void
+            methods.firstOrNull { m ->
+                m.parameterCount == 2 && m.parameterTypes[1] == String::class.java &&
+                        m.parameterTypes[0].isInstance(userJid)
+            }?.let { m ->
+                m.isAccessible = true
+                m.invoke(target, userJid, message)
+                return null
+            }
+
+            "send method not found (jid=${userJid.javaClass.name})\n" + methods
+                .filter { m -> m.parameterTypes.any { List::class.java.isAssignableFrom(it) || it == String::class.java } }
+                .joinToString("\n") { m ->
+                    m.returnType.name + " " + m.name + "(" + m.parameterTypes.joinToString(",") { it.name } + ")"
+                }.take(3000)
         } catch (e: Throwable) {
             YukiLog.log(e)
             val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
