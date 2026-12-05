@@ -19,11 +19,11 @@ import java.util.concurrent.Executors
 
 /**
  * Blink: мост WhatsApp → Telegram.
- * Входящие из WhatsApp приходят от твоего Telegram-бота.
- * Ответ (Reply) на такое сообщение в Telegram уходит этому человеку/группе в WhatsApp.
+ * Каждый чат WhatsApp = своя тема (topic) в Telegram-группе с темами.
+ * Пишешь в теме — сообщение уходит в этот чат WhatsApp.
  *
- * Настройка: создать бота у @BotFather, вписать токен в Blink,
- * написать боту /start — он запомнит твой чат.
+ * Настройка: бот из @BotFather → группа с включёнными «Темами» →
+ * бот админом с правом «Управление темами» → /start в группе.
  */
 class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
     Feature(loader, preferences) {
@@ -95,29 +95,56 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
         val chatId = store.getLong("chat_id", 0L)
         if (chatId == 0L) return
         sender.execute {
-            val header = if (group != null) "👥 <b>${esc(group)}</b> · ${esc(name)}" else "💬 <b>${esc(name)}</b>"
-            val res = api(
-                "sendMessage", mapOf(
-                    "chat_id" to chatId.toString(),
-                    "text" to "$header\n${esc(body)}",
-                    "parse_mode" to "HTML",
-                )
-            ) ?: return@execute
-            val msgId = res.optJSONObject("result")?.optInt("message_id") ?: return@execute
-            remember(msgId, chatRaw)
+            val header = if (group != null) "<b>${esc(name)}</b>\n" else ""
+            val text = header + esc(body)
+            var thread = threadFor(chatId, chatRaw, group ?: name) ?: return@execute
+            val res = send(chatId, thread, text)
+            // Тему удалили в Telegram — создаём заново
+            if (res?.optBoolean("ok") != true &&
+                res?.optString("description").orEmpty().contains("thread", ignoreCase = true)
+            ) {
+                forgetThread(chatRaw)
+                thread = threadFor(chatId, chatRaw, group ?: name) ?: return@execute
+                send(chatId, thread, text)
+            }
         }
     }
 
-    /** Связь «сообщение бота → чат WhatsApp», чтобы ответы находили адресата. */
-    private fun remember(msgId: Int, chatRaw: String) {
-        val map = JSONObject(store.getString("map", "{}") ?: "{}")
-        map.put(msgId.toString(), chatRaw)
-        // Держим последние 1000
-        if (map.length() > 1000) {
-            val keys = map.keys().asSequence().map { it.toInt() }.sorted().toList()
-            keys.take(map.length() - 1000).forEach { map.remove(it.toString()) }
-        }
-        store.edit().putString("map", map.toString()).apply()
+    private fun send(chatId: Long, thread: Int, html: String) = api(
+        "sendMessage", mapOf(
+            "chat_id" to chatId.toString(),
+            "message_thread_id" to thread.toString(),
+            "text" to html,
+            "parse_mode" to "HTML",
+        )
+    )
+
+    /** Тема для чата WhatsApp: берём сохранённую или создаём новую. */
+    private fun threadFor(chatId: Long, chatRaw: String, title: String): Int? {
+        val byJid = JSONObject(store.getString("topics", "{}") ?: "{}")
+        if (byJid.has(chatRaw)) return byJid.getInt(chatRaw)
+        val res = api(
+            "createForumTopic", mapOf(
+                "chat_id" to chatId.toString(),
+                "name" to title.take(120).ifBlank { chatRaw.substringBefore('@') },
+            )
+        )
+        val thread = res?.takeIf { it.optBoolean("ok") }
+            ?.optJSONObject("result")?.optInt("message_thread_id") ?: return null
+        byJid.put(chatRaw, thread)
+        val byThread = JSONObject(store.getString("threads", "{}") ?: "{}")
+        byThread.put(thread.toString(), chatRaw)
+        store.edit().putString("topics", byJid.toString()).putString("threads", byThread.toString()).apply()
+        return thread
+    }
+
+    private fun forgetThread(chatRaw: String) {
+        val byJid = JSONObject(store.getString("topics", "{}") ?: "{}")
+        val old = byJid.optInt(chatRaw, -1)
+        byJid.remove(chatRaw)
+        val byThread = JSONObject(store.getString("threads", "{}") ?: "{}")
+        if (old != -1) byThread.remove(old.toString())
+        store.edit().putString("topics", byJid.toString()).putString("threads", byThread.toString()).apply()
     }
 
     // ---------- Telegram → WhatsApp ----------
@@ -141,7 +168,7 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
                         u.optJSONObject("message")?.let { handleTgMessage(it) }
                     }
                     store.edit().putLong("offset", offset).apply()
-                    if (res == null) Thread.sleep(10_000)
+                    if (res?.optBoolean("ok") != true) Thread.sleep(10_000)
                 } catch (t: Throwable) {
                     log(t)
                     runCatching { Thread.sleep(10_000) }
@@ -152,48 +179,55 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
 
     private fun handleTgMessage(m: JSONObject) {
         val chat = m.optJSONObject("chat") ?: return
-        if (chat.optString("type") != "private") return
-        val fromChat = chat.getLong("id")
+        val chatId = chat.getLong("id")
+        val fromId = m.optJSONObject("from")?.optLong("id") ?: return
         val text = m.optString("text", "")
-        var bound = store.getLong("chat_id", 0L)
+        val bound = store.getLong("chat_id", 0L)
 
-        // Привязка: первый, кто напишет /start, становится владельцем
-        if (bound == 0L && text.startsWith("/start")) {
-            store.edit().putLong("chat_id", fromChat).apply()
-            bound = fromChat
-            reply(fromChat, "✅ Blink привязан. Сообщения из WhatsApp будут приходить сюда.\nЧтобы ответить — сделай Reply на сообщение.")
+        if (text.startsWith("/start")) {
+            when {
+                chat.optString("type") == "private" -> reply(
+                    chatId, null,
+                    "Создай группу, включи в ней «Темы», добавь меня админом с правом «Управление темами» и напиши /start в группе."
+                )
+                !chat.optBoolean("is_forum") -> reply(chatId, null, "❗ Включи в группе «Темы» (Topics) и напиши /start ещё раз.")
+                bound == 0L || store.getLong("owner_id", 0L) == fromId -> {
+                    store.edit().putLong("chat_id", chatId).putLong("owner_id", fromId).apply()
+                    reply(
+                        chatId, m.optInt("message_thread_id").takeIf { it > 0 },
+                        "✅ Blink привязан. Каждый чат WhatsApp будет своей темой здесь. Пиши в тему — уйдёт в WhatsApp."
+                    )
+                }
+            }
             return
         }
-        if (fromChat != bound) return // чужим не отвечаем
-        if (text.isEmpty() || text.startsWith("/start")) return
 
-        val replyTo = m.optJSONObject("reply_to_message")?.optInt("message_id")
-        val map = JSONObject(store.getString("map", "{}") ?: "{}")
-        val target = replyTo?.let { map.optString(it.toString(), "") }.orEmpty()
-        if (target.isEmpty()) {
-            reply(fromChat, "↩️ Сделай Reply на сообщение из WhatsApp, чтобы ответить.")
-            return
-        }
+        if (chatId != bound || fromId != store.getLong("owner_id", 0L)) return
+        if (text.isEmpty() || !m.optBoolean("is_topic_message")) return
+        val thread = m.optInt("message_thread_id")
+        val target = JSONObject(store.getString("threads", "{}") ?: "{}").optString(thread.toString(), "")
+        if (target.isEmpty()) return
+
         Handler(Looper.getMainLooper()).post {
             val ok = WppCore.sendMessageToJid(target, text)
             sender.execute {
                 if (ok) {
                     api(
                         "setMessageReaction", mapOf(
-                            "chat_id" to fromChat.toString(),
+                            "chat_id" to chatId.toString(),
                             "message_id" to m.getInt("message_id").toString(),
                             "reaction" to "[{\"type\":\"emoji\",\"emoji\":\"👍\"}]",
                         )
                     )
-                } else {
-                    api("sendMessage", mapOf("chat_id" to fromChat.toString(), "text" to "❌ Не получилось отправить в WhatsApp"))
-                }
+                } else reply(chatId, thread, "❌ Не получилось отправить в WhatsApp")
             }
         }
     }
 
-    private fun reply(chatId: Long, text: String) {
-        sender.execute { api("sendMessage", mapOf("chat_id" to chatId.toString(), "text" to text)) }
+    private fun reply(chatId: Long, thread: Int?, text: String) {
+        val p = mutableMapOf("chat_id" to chatId.toString(), "text" to text)
+        if (thread != null) p["message_thread_id"] = thread.toString()
+        sender.execute { api("sendMessage", p) }
     }
 
     // ---------- HTTP ----------
@@ -213,7 +247,7 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
             val json = JSONObject(stream.bufferedReader().use { it.readText() })
-            if (json.optBoolean("ok")) json else null
+            json
         } catch (t: Throwable) {
             null
         } finally {

@@ -590,7 +590,7 @@
     <string name="tg_mode_theme_amoled_style">AMOLED стиль (чёрный, плавающая панель)</string>
     <string name="tg_bridge_category">WhatsApp → Telegram</string>
     <string name="tg_bridge">Пересылать в Telegram</string>
-    <string name="tg_bridge_sum">Входящие из WhatsApp приходят от твоего бота в Telegram. Сделай Reply там — ответ уйдёт в WhatsApp</string>
+    <string name="tg_bridge_sum">Каждый чат WhatsApp — своя тема в твоей Telegram-группе. Пишешь в тему — уходит в WhatsApp</string>
     <string name="tg_bot_token">Токен бота</string>
-    <string name="tg_bot_token_sum">Создай бота в @BotFather, вставь сюда токен и напиши своему боту /start</string>
+    <string name="tg_bot_token_sum">Бот из @BotFather → группа с «Темами» → бот админом (управление темами) → /start в группе</string>
 </resources>

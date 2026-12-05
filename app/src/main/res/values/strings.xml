@@ -668,7 +668,7 @@
     <string name="tg_mode_theme_amoled_style">AMOLED style (black, floating bar)</string>
     <string name="tg_bridge_category">WhatsApp → Telegram</string>
     <string name="tg_bridge">Forward to Telegram</string>
-    <string name="tg_bridge_sum">Incoming WhatsApp messages come from your Telegram bot. Reply to a message there to answer in WhatsApp</string>
+    <string name="tg_bridge_sum">Each WhatsApp chat becomes its own topic in your Telegram group. Write in a topic to answer in WhatsApp</string>
     <string name="tg_bot_token">Bot token</string>
-    <string name="tg_bot_token_sum">Create a bot in @BotFather, paste the token here, then send /start to your bot</string>
+    <string name="tg_bot_token_sum">Bot from @BotFather → group with Topics on → bot as admin (manage topics) → /start in the group</string>
 </resources>
