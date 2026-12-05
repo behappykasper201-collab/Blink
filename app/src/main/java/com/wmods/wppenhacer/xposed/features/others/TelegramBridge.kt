@@ -60,40 +60,78 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
     // ---------- WhatsApp → Telegram ----------
 
     private fun hookIncoming() {
-        val method = Unobfuscator.loadReceiptMethod(classLoader)
-        method.hook {
-            before {
-                try {
-                    if (args[4] == "sender" || args[1] == null || args[3] == null) return@before
-                    val key = FMessageWpp.Key(args[3])
-                    if (key.isFromMe) return@before
-                    val fMsg = key.fMessage ?: return@before
-                    val chat = fMsg.key.remoteJid
-                    if (chat.isStatus) return@before
-                    val id = fMsg.key.messageID
-                    synchronized(seen) {
-                        if (!seen.add(id)) return@before
-                        if (seen.size > 500) seen.remove(seen.first())
+        var hooked = 0
+        // 1) Каждое входящее расшифрованное сообщение
+        runCatching {
+            Unobfuscator.loadSharedMessageProcessorHandlePlaintextMethod(classLoader).hook {
+                after {
+                    try {
+                        val arg = args.firstOrNull() ?: return@after
+                        findFMessage(arg)?.let { onIncoming(it) }
+                    } catch (t: Throwable) {
+                        log(t)
                     }
-                    val chatRaw = chat.phoneRawString ?: chat.userRawString ?: return@before
-                    val text = fMsg.messageStr
-                    val body = when {
-                        !TextUtils.isEmpty(text) -> text!!
-                        fMsg.isMediaFile -> "📎 медиа"
-                        else -> return@before
-                    }
-                    val isGroup = chat.isGroup
-                    val author = if (isGroup) fMsg.userJid else chat
-                    Utils.databaseExecutor.execute {
-                        val name = runCatching { WppCore.getContactName(author) }.getOrDefault("?")
-                        val groupName =
-                            if (isGroup) runCatching { WppCore.getContactName(chat) }.getOrNull() else null
-                        forward(chatRaw, name, groupName, body)
-                    }
-                } catch (t: Throwable) {
-                    log(t)
                 }
             }
+            hooked++
+        }.onFailure { log(it) }
+
+        // 2) Запасной путь — через квитанции о доставке
+        runCatching {
+            Unobfuscator.loadReceiptMethod(classLoader).hook {
+                before {
+                    try {
+                        if (args[4] == "sender" || args[1] == null || args[3] == null) return@before
+                        val key = FMessageWpp.Key(args[3])
+                        if (key.isFromMe) return@before
+                        key.fMessage?.let { onIncoming(it) }
+                    } catch (t: Throwable) {
+                        log(t)
+                    }
+                }
+            }
+            hooked++
+        }.onFailure { log(it) }
+
+        if (hooked == 0) throw RuntimeException("no incoming hooks")
+    }
+
+    private fun findFMessage(arg: Any): FMessageWpp? {
+        if (FMessageWpp.TYPE.isInstance(arg)) return FMessageWpp(arg)
+        var c: Class<*>? = arg.javaClass
+        while (c != null && c != Any::class.java) {
+            c.declaredFields.firstOrNull { FMessageWpp.TYPE.isAssignableFrom(it.type) }?.let { f ->
+                f.isAccessible = true
+                return f.get(arg)?.let { FMessageWpp(it) }
+            }
+            c = c.superclass
+        }
+        return null
+    }
+
+    private fun onIncoming(fMsg: FMessageWpp) {
+        if (fMsg.key.isFromMe) return
+        val chat = fMsg.key.remoteJid
+        if (chat.isStatus) return
+        val chatRaw = chat.phoneRawString ?: chat.userRawString ?: return
+        val text = fMsg.messageStr
+        val body = when {
+            !TextUtils.isEmpty(text) -> text!!
+            fMsg.isMediaFile -> "📎 медиа"
+            else -> return
+        }
+        val id = fMsg.key.messageID
+        if (id.isEmpty()) return
+        synchronized(seen) {
+            if (!seen.add(id)) return
+            if (seen.size > 500) seen.remove(seen.first())
+        }
+        val isGroup = chat.isGroup
+        val author = if (isGroup) fMsg.userJid else chat
+        Utils.databaseExecutor.execute {
+            val name = runCatching { WppCore.getContactName(author) }.getOrDefault("?")
+            val groupName = if (isGroup) runCatching { WppCore.getContactName(chat) }.getOrNull() else null
+            forward(chatRaw, name, groupName, body)
         }
     }
 
