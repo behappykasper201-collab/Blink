@@ -324,7 +324,10 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
 
         Handler(Looper.getMainLooper()).post {
             var error = WppCore.sendMessageToJid(target, text)
-            if (error != null && replyViaNotification(target, text)) error = null
+            if (error != null) {
+                val second = replyViaNotification(target, text)
+                error = if (second == null) null else second
+            }
             val ok = error == null
             sender.execute {
                 if (ok) {
@@ -346,11 +349,29 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
         sender.execute { api("sendMessage", p) }
     }
 
-    // ---------- Ответ через уведомление WhatsApp (запасной способ) ----------
+    // ---------- Ответ через механизм «Ответить» из уведомлений WhatsApp ----------
 
     private val replyActions = java.util.concurrent.ConcurrentHashMap<String, android.app.Notification.Action>()
+    private val pendingIntents = java.util.Collections.synchronizedMap(
+        java.util.WeakHashMap<android.app.PendingIntent, Pair<String, android.content.Intent>>()
+    )
 
     private fun hookNotifications() {
+        // Запоминаем, из какого Intent сделан каждый PendingIntent
+        val pi = android.app.PendingIntent::class.java
+        listOf("getService", "getBroadcast", "getForegroundService", "getActivity").forEach { name ->
+            pi.declaredMethods.filter { it.name == name && it.parameterTypes.getOrNull(2) == android.content.Intent::class.java }
+                .forEach { m ->
+                    m.hook {
+                        after {
+                            val res = result as? android.app.PendingIntent ?: return@after
+                            val intent = args[2] as? android.content.Intent ?: return@after
+                            pendingIntents[res] = name to android.content.Intent(intent)
+                        }
+                    }
+                }
+        }
+
         val nm = android.app.NotificationManager::class.java
         val m = nm.getDeclaredMethod(
             "notify", String::class.java, Int::class.javaPrimitiveType, android.app.Notification::class.java
@@ -359,30 +380,78 @@ class TelegramBridge(loader: ClassLoader, preferences: SharedPreferences) :
             before {
                 try {
                     val n = args[2] as? android.app.Notification ?: return@before
-                    val key = n.shortcutId ?: return@before
                     val action = n.actions?.firstOrNull { !it.remoteInputs.isNullOrEmpty() } ?: return@before
-                    replyActions[key.replaceFirst(Regex(":\\d+@"), "@")] = action
-                } catch (_: Throwable) {
+                    val key = n.shortcutId?.replaceFirst(Regex(":\\d+@"), "@")
+                    if (key != null) replyActions[key] = action
+                    saveTemplate(action, key)
+                } catch (t: Throwable) {
+                    log(t)
                 }
             }
         }
     }
 
-    private fun replyViaNotification(rawJid: String, text: String): Boolean {
+    /** Сохраняем «шаблон ответа»: Intent кнопки «Ответить» с JID внутри — потом подставим любой чат. */
+    private fun saveTemplate(action: android.app.Notification.Action, shortcutJid: String?) {
+        val (type, intent) = pendingIntents[action.actionIntent] ?: return
+        val strings = ArrayList<String>()
+        intent.dataString?.let { strings.add(it) }
+        intent.extras?.let { ex -> ex.keySet().forEach { k -> (ex.get(k) as? String)?.let { strings.add(it) } } }
+        val jid = shortcutJid?.takeIf { j -> strings.any { it.contains(j) } }
+            ?: strings.firstNotNullOfOrNull { Regex("[0-9]+@(s\\.whatsapp\\.net|lid|g\\.us)").find(it)?.value }
+            ?: return
+        val keys = JSONArray()
+        action.remoteInputs?.forEach { keys.put(it.resultKey) }
+        val t = JSONObject()
+            .put("type", type)
+            .put("uri", intent.toUri(android.content.Intent.URI_INTENT_SCHEME))
+            .put("jid", jid)
+            .put("keys", keys)
+        store.edit().putString("reply_template", t.toString()).apply()
+    }
+
+    private fun replyViaNotification(rawJid: String, text: String): String? {
+        // 1) Прямо через кнопку «Ответить» этого чата
         val action = replyActions[rawJid]
             ?: replyActions.entries.firstOrNull { it.key.substringBefore('@') == rawJid.substringBefore('@') }?.value
-            ?: return false
+        if (action != null) {
+            try {
+                val inputs = action.remoteInputs
+                val intent = android.content.Intent()
+                val bundle = android.os.Bundle()
+                inputs.forEach { bundle.putCharSequence(it.resultKey, text) }
+                android.app.RemoteInput.addResultsToIntent(inputs, intent, bundle)
+                action.actionIntent.send(Utils.application, 0, intent)
+                return null
+            } catch (t: Throwable) {
+                log(t)
+            }
+        }
+        // 2) Через сохранённый шаблон с подменой JID
+        val tpl = store.getString("reply_template", null)
+            ?: return "нет шаблона: дождись любого уведомления о сообщении в WhatsApp (не из замьюченного чата)"
         return try {
-            val inputs = action.remoteInputs ?: return false
-            val intent = android.content.Intent()
+            val t = JSONObject(tpl)
+            val old = t.getString("jid")
+            var uri = t.getString("uri")
+            uri = uri.replace(old, rawJid).replace(android.net.Uri.encode(old), android.net.Uri.encode(rawJid))
+            val intent = android.content.Intent.parseUri(uri, android.content.Intent.URI_INTENT_SCHEME)
+            val keys = t.getJSONArray("keys")
+            val inputs = (0 until keys.length()).map { android.app.RemoteInput.Builder(keys.getString(it)).build() }.toTypedArray()
             val bundle = android.os.Bundle()
             inputs.forEach { bundle.putCharSequence(it.resultKey, text) }
             android.app.RemoteInput.addResultsToIntent(inputs, intent, bundle)
-            action.actionIntent.send(Utils.application, 0, intent)
-            true
+            val ctx = Utils.application
+            when (t.getString("type")) {
+                "getBroadcast" -> ctx.sendBroadcast(intent)
+                "getActivity" -> ctx.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                "getForegroundService" -> ctx.startForegroundService(intent)
+                else -> ctx.startService(intent)
+            }
+            null
         } catch (t: Throwable) {
             log(t)
-            false
+            "шаблон: ${t.javaClass.simpleName}: ${t.message}"
         }
     }
 
