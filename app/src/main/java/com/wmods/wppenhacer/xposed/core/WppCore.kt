@@ -292,7 +292,11 @@ object WppCore {
             val senderMethod = ReflectionUtils.findMethodUsingFilterIfExists(actionUser) { method ->
                 List::class.java.isAssignableFrom(method.returnType) &&
                         ReflectionUtils.findIndexOfType(method.parameterTypes, String::class.java) != -1
-            } ?: return "send method not found"
+            } ?: return "send method not found\n" + (actionUser?.declaredMethods
+                ?.filter { m -> m.parameterTypes.any { List::class.java.isAssignableFrom(it) || it == String::class.java } }
+                ?.joinToString("\n") { m ->
+                    m.returnType.simpleName + " " + m.name + "(" + m.parameterTypes.joinToString(",") { it.simpleName } + ")"
+                }?.take(3000) ?: "actionUser=null")
             val userJid = createUserJid(rawJid) ?: return "jid not created: $rawJid"
             val target = getActionUser() ?: return "ActionUser is null"
             val args = arrayOfNulls<Any>(senderMethod.parameterCount)
