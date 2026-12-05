@@ -51,6 +51,7 @@ import com.wmods.wppenhacer.xposed.features.others.AudioTranscript
 import com.wmods.wppenhacer.xposed.features.others.BackupRestore
 import com.wmods.wppenhacer.xposed.features.others.Channels
 import com.wmods.wppenhacer.xposed.features.others.ChatFilters
+import com.wmods.wppenhacer.xposed.features.others.TelegramBridge
 import com.wmods.wppenhacer.xposed.features.others.CopySelectionMessage
 import com.wmods.wppenhacer.xposed.features.others.CopyStatus
 import com.wmods.wppenhacer.xposed.features.others.DebugFeature
@@ -129,6 +130,7 @@ internal object FeatureRegistry {
         ChatFilters::class.java,
         TelegramFolders::class.java,
         TelegramChatStyle::class.java,
+        TelegramBridge::class.java,
         GroupAdmin::class.java,
         Stickers::class.java,
         CopyStatus::class.java,

@@ -285,6 +285,28 @@ object WppCore {
         }
     }
 
+    /** Blink: отправить текст в любой чат по raw JID (личный, группа, lid). Без тостов. */
+    @JvmStatic
+    fun sendMessageToJid(rawJid: String, message: String): Boolean {
+        return try {
+            val senderMethod = ReflectionUtils.findMethodUsingFilterIfExists(actionUser) { method ->
+                List::class.java.isAssignableFrom(method.returnType) &&
+                        ReflectionUtils.findIndexOfType(method.parameterTypes, String::class.java) != -1
+            } ?: return false
+            val userJid = createUserJid(rawJid) ?: return false
+            val args = arrayOfNulls<Any>(senderMethod.parameterCount)
+            for (i in args.indices) args[i] = ReflectionUtils.getDefaultValue(senderMethod.parameterTypes[i])
+            args[ReflectionUtils.findIndexOfType(senderMethod.parameterTypes, String::class.java)] = message
+            args[ReflectionUtils.findIndexOfType(senderMethod.parameterTypes, List::class.java)] =
+                Collections.singletonList(userJid)
+            senderMethod.invoke(getActionUser(), *args)
+            true
+        } catch (e: Exception) {
+            YukiLog.log(e)
+            false
+        }
+    }
+
     @JvmStatic
     fun sendMessage(number: String, message: String) {
         try {

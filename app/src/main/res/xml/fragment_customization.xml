@@ -19,6 +19,23 @@
 
     <PreferenceCategory
         app:iconSpaceReserved="false"
+        app:title="@string/tg_bridge_category">
+
+        <rikka.material.preference.MaterialSwitchPreference
+            app:defaultValue="false"
+            app:key="tg_bridge"
+            app:summary="@string/tg_bridge_sum"
+            app:title="@string/tg_bridge" />
+
+        <EditTextPreference
+            android:dependency="tg_bridge"
+            app:key="tg_bot_token"
+            app:summary="@string/tg_bot_token_sum"
+            app:title="@string/tg_bot_token" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:iconSpaceReserved="false"
         app:title="@string/general">
 
         <rikka.material.preference.MaterialSwitchPreference

@@ -588,4 +588,9 @@
     <string name="tg_mode_done">Готово! Закрой WhatsApp полностью и открой заново</string>
     <string name="tg_mode_reset_done">Режим Telegram выключен. Перезапусти WhatsApp</string>
     <string name="tg_mode_theme_amoled_style">AMOLED стиль (чёрный, плавающая панель)</string>
+    <string name="tg_bridge_category">WhatsApp → Telegram</string>
+    <string name="tg_bridge">Пересылать в Telegram</string>
+    <string name="tg_bridge_sum">Входящие из WhatsApp приходят от твоего бота в Telegram. Сделай Reply там — ответ уйдёт в WhatsApp</string>
+    <string name="tg_bot_token">Токен бота</string>
+    <string name="tg_bot_token_sum">Создай бота в @BotFather, вставь сюда токен и напиши своему боту /start</string>
 </resources>
